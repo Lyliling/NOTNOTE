@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>메모장</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+      transition: background-color 0.3s, color 0.3s;
+      display: flex;
+      gap: 20px;
+    }
+
+    /* 색상 모드 */
+    .dark-mode { background-color: #1e1e1e; color: #f1f1f1; }
+    .light-mode { background-color: #f5f5f5; color: #333; }
+    .yellow-mode { background-color: #fff9c4; color: #333; }
+    .red-mode { background-color: #ffebee; color: #333; }
+    .green-mode { background-color: #e8f5e9; color: #333; }
+    .blue-mode { background-color: #e3f2fd; color: #333; }
+
+    #sidebar {
+      width: 250px;
+      border: 1px solid #aaa;
+      padding: 10px;
+      overflow-y: auto;
+      max-height: 90vh;
+      resize: horizontal;
+      min-width: 120px;
+      box-sizing: border-box;
+    }
+
+    #memoList {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+
+    #memoList li {
+      list-style: none;
+      width: 100px;
+      padding: 5px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      text-align: center;
+      cursor: default;
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    #memoList li:hover { opacity: 0.8; }
+
+    #editor-container {
+      flex: 1;
+      border: 1px solid #444;
+      font-size: 16px;
+      overflow-y: auto;
+      resize: vertical;
+      min-height: 100px;
+      max-height: 80vh;
+      box-sizing: border-box;
+      background-color: inherit; /* 배경 색상은 모드 따라 변경 */
+    }
+
+    #editor {
+      width: 100%;
+      height: 100%;
+      padding: 10px;
+      box-sizing: border-box;
+      outline: none;
+      white-space: pre-wrap;
+      word-spacing: 0.1em;
+      letter-spacing: normal;
+      background-color: #fff; /* 항상 흰색 */
+      color: inherit;
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    .info { margin-top: 10px; font-weight: bold; }
+
+    .buttons-container {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 15px;
+    }
+
+    button {
+      padding: 10px 15px;
+      font-size: 14px;
+      cursor: pointer;
+      background-color: #444;
+      color: #fff;
+      border: 1px solid #666;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="sidebar">
+    <ul id="memoList"></ul>
+  </div>
+
+  <div style="flex:1;">
+    <div id="editor-container">
+      <div id="editor" contenteditable="true" spellcheck="false" aria-label="메모 작성 영역"></div>
+    </div>
+
+    <div class="info">
+      공백 제외 글자 수: <span id="charCount">0</span>자
+    </div>
+
+    <div class="buttons-container">
+      <button id="saveBtn">저장</button>
+      <button id="deleteBtn">삭제</button>
+      <button id="cycleModeBtn">색상 모드 변경</button>
+      <button id="fontSmallerBtn">글자 작게</button>
+      <button id="fontLargerBtn">글자 크게</button>
+      <button id="heightIncreaseBtn">Y축 늘리기</button>
+      <button id="heightDecreaseBtn">Y축 줄이기</button>
+      <button id="newMemoBtn">새 글</button>
+    </div>
+  </div>
+
+  <script>
+    const editor = document.getElementById('editor');
+    const editorContainer = document.getElementById('editor-container');
+    const charCount = document.getElementById('charCount');
+    const saveBtn = document.getElementById('saveBtn');
+    const deleteBtn = document.getElementById('deleteBtn');
+    const cycleModeBtn = document.getElementById('cycleModeBtn');
+    const fontSmallerBtn = document.getElementById('fontSmallerBtn');
+    const fontLargerBtn = document.getElementById('fontLargerBtn');
+    const heightIncreaseBtn = document.getElementById('heightIncreaseBtn');
+    const heightDecreaseBtn = document.getElementById('heightDecreaseBtn');
+    const memoList = document.getElementById('memoList');
+    const newMemoBtn = document.getElementById('newMemoBtn');
+    const sidebar = document.getElementById('sidebar');
+
+    const modes = ['dark', 'light', 'yellow', 'red', 'green', 'blue'];
+    let currentModeIndex = 0;
+
+    let memos = JSON.parse(localStorage.getItem('memos')) || [];
+    let currentId = null;
+
+    function updateColors() {
+      const bodyStyle = window.getComputedStyle(document.body);
+      const bg = bodyStyle.backgroundColor;
+      const color = bodyStyle.color;
+
+      // editor-container는 모드 따라 바깥 색상
+      editorContainer.style.backgroundColor = bg;
+
+      // 목록칸 동기화
+      Array.from(memoList.children).forEach(li => {
+        li.style.backgroundColor = bg;
+        li.style.color = color;
+      });
+    }
+
+    window.addEventListener('load', () => {
+      const savedMode = localStorage.getItem('mode') || 'dark';
+      const savedFontSize = localStorage.getItem('fontSize') || 16;
+      const savedHeight = localStorage.getItem('editorHeight');
+      const savedSidebarWidth = localStorage.getItem('sidebarWidth');
+
+      currentModeIndex = modes.indexOf(savedMode);
+      if (currentModeIndex === -1) currentModeIndex = 0;
+      document.body.classList.add(modes[currentModeIndex] + '-mode');
+
+      editor.style.fontSize = savedFontSize + 'px';
+      editorContainer.style.height = savedHeight || '400px';
+      if (savedSidebarWidth) sidebar.style.width = savedSidebarWidth;
+
+      updateCharCount();
+      renderMemoList();
+      updateColors();
+    });
+
+    function updateCharCount() {
+      charCount.textContent = editor.innerText.replace(/\s/g, '').length;
+    }
+    editor.addEventListener('input', updateCharCount);
+
+    function renderMemoList() {
+      memoList.innerHTML = '';
+      memos.forEach(memo => {
+        const li = document.createElement('li');
+        li.textContent = memo.title || '(제목 없음)';
+        memoList.appendChild(li);
+      });
+      updateColors();
+    }
+
+    function saveMemo() {
+      const content = editor.innerText;
+      if(!content.trim()) return alert("내용이 비어있습니다!");
+
+      if(currentId){
+        const memo = memos.find(m => m.id === currentId);
+        memo.content = content;
+        memo.updated = new Date().toLocaleString();
+      } else {
+        const title = prompt("제목을 입력하세요", "새 메모") || content.split('\n')[0] || "제목 없음";
+        const newMemo = { id: Date.now(), title, content, updated: new Date().toLocaleString() };
+        memos.push(newMemo);
+        currentId = newMemo.id;
+      }
+
+      localStorage.setItem('memos', JSON.stringify(memos));
+      renderMemoList();
+    }
+
+    function deleteMemo(){
+      if(currentId === null) return alert("삭제할 메모가 없습니다.");
+      memos = memos.filter(m => m.id !== currentId);
+      localStorage.setItem('memos', JSON.stringify(memos));
+      editor.innerText = '';
+      currentId = memos.length ? memos[memos.length - 1].id : null;
+      renderMemoList();
+      updateCharCount();
+    }
+
+    newMemoBtn.onclick = () => {
+      editor.innerText = '';
+      currentId = null;
+      updateCharCount();
+    };
+
+    saveBtn.onclick = saveMemo;
+    deleteBtn.onclick = deleteMemo;
+
+    cycleModeBtn.addEventListener('click', () => {
+      document.body.classList.remove(modes[currentModeIndex] + '-mode');
+      currentModeIndex = (currentModeIndex + 1) % modes.length;
+      document.body.classList.add(modes[currentModeIndex] + '-mode');
+      localStorage.setItem('mode', modes[currentModeIndex]);
+      updateColors();
+    });
+
+    function changeFontSize(delta){
+      let size = parseInt(window.getComputedStyle(editor).fontSize);
+      size = Math.min(40, Math.max(10, size + delta));
+      editor.style.fontSize = size+'px';
+      localStorage.setItem('fontSize', size);
+    }
+    fontSmallerBtn.addEventListener('click', ()=>changeFontSize(-2));
+    fontLargerBtn.addEventListener('click', ()=>changeFontSize(2));
+
+    function changeEditorHeight(delta){
+      let h = parseInt(window.getComputedStyle(editorContainer).height);
+      h = Math.min(1000, Math.max(100, h+delta));
+      editorContainer.style.height = h+'px';
+      localStorage.setItem('editorHeight', h+'px');
+    }
+    heightIncreaseBtn.addEventListener('click', ()=>changeEditorHeight(50));
+    heightDecreaseBtn.addEventListener('click', ()=>changeEditorHeight(-50));
+
+    editorContainer.addEventListener('mouseup', ()=>localStorage.setItem('editorHeight', editorContainer.style.height));
+    editorContainer.addEventListener('touchend', ()=>localStorage.setItem('editorHeight', editorContainer.style.height));
+
+    sidebar.addEventListener('mouseup', ()=>localStorage.setItem('sidebarWidth', sidebar.style.width || getComputedStyle(sidebar).width));
+    sidebar.addEventListener('touchend', ()=>localStorage.setItem('sidebarWidth', sidebar.style.width || getComputedStyle(sidebar).width));
+
+  </script>
+</body>
+</html>
